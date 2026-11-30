@@ -18,7 +18,13 @@ const HOMBRE = /jorge|diego|pablo|enrique|juan|carlos|ra[uú]l|miguel|antonio|ma
 const MUJER = /m[oó]nica|paulina|helena|laura|sabina|luc[ií]a|elena|mar[ií]a|female|mujer|marisol|carmen|camila|valentina|esperanza|sof[ií]a|catalina|dalia|elvira|paloma|paola/i;
 
 export type SubCb = (canal: Canal, quien: string, texto: string | null) => void;
-export interface OpcionesDecir { quien?: string; tono?: Tono; forzar?: boolean; /** Corta cualquier narración pendiente y habla de inmediato (líneas cortas de exploración). */ interrumpir?: boolean }
+export interface OpcionesDecir {
+  quien?: string; tono?: Tono; forzar?: boolean;
+  /** Corta cualquier narración pendiente y habla de inmediato (líneas cortas de exploración). */
+  interrumpir?: boolean;
+  /** Solo para casos excepcionales: permite ENCOLAR detrás de otra narración (por defecto nunca se superponen). */
+  encolar?: boolean;
+}
 
 /** Divide en frases (sin lookbehind para ser compatible con Safari antiguo). */
 export function frases(texto: string): string[] {
@@ -42,13 +48,17 @@ export class Voces {
   hablandoN = false; hablandoA = false;
   /** true si el navegador rechazó la voz por falta de gesto/permiso: se reintenta en la próxima interacción. */
   bloqueado = false;
-  private pendN = 0;
+  /** Identificadores de las narraciones en curso: un cancelado nunca descuenta el contador de otra nueva. */
+  private idN = 0;
+  private narraciones = new Set<number>();
   private epoch: Record<Canal, number> = { narrador: 0, asistente: 0 };
+  private activos = new Set<{ canal: Canal; fin: () => void }>();
   private actual: { canal: Canal; fin: () => void } | null = null;
   private colaN: Promise<unknown> = Promise.resolve();
-  private subSeq = 0;
+  /** Secuencia de subtítulos POR CANAL: un canal nuevo no impide ocultar el subtítulo del otro. */
+  private subSeq: Record<Canal, number> = { narrador: 0, asistente: 0 };
   private ultima: Record<Canal, { texto: string; op: OpcionesDecir }> = { narrador: { texto: '', op: {} }, asistente: { texto: '', op: {} } };
-  private reintentar: (() => void) | null = null;
+  private reintentar: (() => void) | null = null; private reintentarCanal: Canal | null = null;
 
   constructor() {
     this.soporte = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -58,7 +68,7 @@ export class Voces {
       // Si el navegador bloqueó la voz (p. ej. sin gesto previo), el próximo toque o tecla la desbloquea y repite la frase.
       const gesto = () => {
         if (!this.reintentar) return;
-        const f = this.reintentar; this.reintentar = null; this.despertar();
+        const f = this.reintentar; this.reintentar = null; this.reintentarCanal = null; this.despertar();
         setTimeout(f, 90);
       };
       document.addEventListener('pointerdown', gesto, true);
@@ -81,7 +91,7 @@ export class Voces {
     return `Voces locales en español: ${this.lista.length}. Narrador: ${this.vN?.name ?? '—'} · Asistente: ${this.vA?.name ?? '—'}${this.vN === this.vA ? ' (misma voz, diferenciada por tono y ritmo)' : ''}.`;
   }
   get hayVoz(): boolean { return this.soporte && !!this.vN; }
-  get ocupadoNarrador(): boolean { return this.hablandoN || this.pendN > 0; }
+  get ocupadoNarrador(): boolean { return this.hablandoN || this.narraciones.size > 0; }
   fijar(canal: Canal, vol: number, mute: boolean): void { this.vol[canal] = Math.max(0, Math.min(1, vol)); this.mute[canal] = mute; if (this.actual?.canal === canal && (mute || vol <= 0.01)) { try { speechSynthesis.cancel(); } catch { /* */ } } }
 
   /**
@@ -105,15 +115,24 @@ export class Voces {
   private pronunciar(frase: string, canal: Canal, tono: Tono): Promise<void> {
     return new Promise((res) => {
       const t = TONOS[tono], voz = canal === 'narrador' ? this.vN : this.vA, est = estimarMs(frase, t.rate);
-      let hecho = false; let tm: ReturnType<typeof setTimeout> | undefined;
-      const fin = () => { if (hecho) return; hecho = true; if (tm) clearTimeout(tm); this.reintentar = null; if (this.actual?.fin === fin) this.actual = null; res(); };
+      let hecho = false; let tm: ReturnType<typeof setTimeout> | undefined; let miReintento: (() => void) | null = null;
+      const reg = { canal, fin: () => { /* se asigna abajo */ } };
+      const fin = () => {
+        if (hecho) return; hecho = true; if (tm) clearTimeout(tm);
+        if (this.reintentar === miReintento) { this.reintentar = null; this.reintentarCanal = null; this.bloqueado = false; }
+        this.activos.delete(reg); if (this.actual === reg) this.actual = null; res();
+      };
+      reg.fin = fin; this.activos.add(reg); this.actual = reg;
       const esperarReintento = () => {
         // El navegador pidió un gesto (típico tras recargar o en iOS/Android): la frase queda en pausa hasta el próximo toque/tecla.
-        this.bloqueado = true; this.reintentar = () => {
-          const p = this.pronunciar(frase, canal, tono); void p.then(() => { this.bloqueado = false; res(); });
+        this.bloqueado = true; miReintento = () => {
+          // La frase bloqueada se libera y se repite UNA vez; no queda ningún registro huérfano en `activos`.
+          this.activos.delete(reg); if (this.actual === reg) this.actual = null;
+          const p = this.pronunciar(frase, canal, tono);
+          void p.then(() => { this.bloqueado = false; fin(); });
         };
+        this.reintentar = miReintento; this.reintentarCanal = canal;
       };
-      this.actual = { canal, fin };
       const audible = this.soporte && !!voz && !this.mute[canal] && this.vol[canal] > 0.01;
       if (audible) {
         try {
@@ -128,14 +147,15 @@ export class Voces {
       } else tm = setTimeout(fin, est);
     });
   }
-  private mostrar(canal: Canal, quien: string, texto: string | null): void { const s = ++this.subSeq; this.onSub(canal, quien, texto); if (texto === null) return; void s; }
-  private ocultarTras(canal: Canal, quien: string, ms: number): void { const s = this.subSeq; setTimeout(() => { if (s === this.subSeq) this.onSub(canal, quien, null); }, ms); }
+  private mostrar(canal: Canal, quien: string, texto: string | null): void { this.subSeq[canal]++; this.onSub(canal, quien, texto); }
+  private ocultarTras(canal: Canal, quien: string, ms: number): void { const s = this.subSeq[canal]; setTimeout(() => { if (s === this.subSeq[canal]) this.onSub(canal, quien, null); }, ms); }
 
-  /** Narrador: se encola, tiene prioridad y detiene al asistente. Resuelve true si terminó, false si se canceló. */
+  /** Narrador: tiene prioridad, detiene al asistente y NUNCA deja una locución anterior hablando (ni en cola) detrás de la nueva. */
   decirNarrador(texto: string, op: OpcionesDecir = {}): Promise<boolean> {
-    if (op.interrumpir && this.ocupadoNarrador) this.cancelar('narrador');
-    const tk = this.epoch.narrador, tono = op.tono ?? 'narrador', quien = op.quien ?? 'Narrador';
-    this.ultima.narrador = { texto, op }; this.pendN++; this.cancelar('asistente');
+    // Por defecto una línea nueva sustituye a la anterior: así las cinemáticas y los saltos no acumulan voces superpuestas.
+    if (!op.encolar && this.ocupadoNarrador) this.cancelar('narrador');
+    const tk = this.epoch.narrador, tono = op.tono ?? 'narrador', quien = op.quien ?? 'Narrador', id = ++this.idN;
+    this.ultima.narrador = { texto, op }; this.narraciones.add(id); this.cancelar('asistente');
     const prev = this.colaN;
     const p = (async () => {
       await prev.catch(() => { /* */ });
@@ -149,7 +169,11 @@ export class Voces {
         }
         if (tk !== this.epoch.narrador) ok = false;
         return ok;
-      } finally { this.pendN = Math.max(0, this.pendN - 1); this.hablandoN = this.pendN > 0 && ok ? true : false; if (ok) this.ocultarTras('narrador', quien, 900); }
+      } finally {
+        this.narraciones.delete(id);
+        this.hablandoN = this.narraciones.size > 0 && ok;
+        if (ok) this.ocultarTras('narrador', quien, 900);
+      }
     })();
     this.colaN = p; return p;
   }
@@ -172,12 +196,20 @@ export class Voces {
 
   repetir(canal: Canal): Promise<boolean> { const u = this.ultima[canal]; if (!u.texto) return Promise.resolve(false); return canal === 'narrador' ? this.decirNarrador(u.texto, u.op) : this.decirAsistente(u.texto, { ...u.op, forzar: true }); }
 
-  /** Cancela narraciones pendientes (cambio de capítulo, omitir escena, abandonar actividad, volver al menú). */
+  /** Cancela narraciones pendientes (cambio de capítulo, omitir escena, abandonar actividad, volver al menú).
+   *  Resuelve TODAS las locuciones vivas de los canales afectados: ninguna frase atrasada se cuela tras saltar una escena. */
   cancelar(canal?: Canal): void {
     const cs: Canal[] = canal ? [canal] : ['narrador', 'asistente'];
-    for (const c of cs) { this.epoch[c]++; if (c === 'narrador') { this.pendN = 0; this.hablandoN = false; this.colaN = Promise.resolve(); } else this.hablandoA = false; }
-    if (this.actual && cs.includes(this.actual.canal)) { try { speechSynthesis.cancel(); } catch { /* */ } this.actual.fin(); }
-    for (const c of cs) this.onSub(c, '', null);
+    for (const c of cs) {
+      this.epoch[c]++;
+      if (c === 'narrador') { this.narraciones.clear(); this.hablandoN = false; this.colaN = Promise.resolve(); }
+      else this.hablandoA = false;
+    }
+    const vivos = [...this.activos].filter((a) => cs.includes(a.canal));
+    if (vivos.length) { try { speechSynthesis.cancel(); } catch { /* navegador sin síntesis */ } vivos.forEach((a) => a.fin()); }
+    // Una locución cancelada NUNCA se reintenta en el próximo toque/tecla (evita voces después de «Saltar cinemática»).
+    if (this.reintentar && this.reintentarCanal && cs.includes(this.reintentarCanal)) { this.reintentar = null; this.reintentarCanal = null; this.bloqueado = false; }
+    for (const c of cs) { this.subSeq[c]++; this.onSub(c, '', null); }
   }
   detener(): void { this.cancelar(); }
   pausar(v: boolean): void { if (!this.soporte) return; try { if (v) { if (document.hidden) speechSynthesis.pause(); } else speechSynthesis.resume(); } catch { /* */ } }

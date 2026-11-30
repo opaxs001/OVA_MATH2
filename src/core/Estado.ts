@@ -18,6 +18,8 @@ export interface Ajustes {
 export type CanalAudio = 'narrador' | 'asistente' | 'musica' | 'ambiente' | 'efectos' | 'maquinaria';
 export const CANALES_AUDIO: CanalAudio[] = ['narrador', 'asistente', 'musica', 'ambiente', 'efectos', 'maquinaria'];
 const audioBase = (): Record<CanalAudio, { vol: number; mute: boolean }> => ({ narrador: { vol: 1, mute: false }, asistente: { vol: 1, mute: false }, musica: { vol: 1, mute: false }, ambiente: { vol: 1, mute: false }, efectos: { vol: 1, mute: false }, maquinaria: { vol: 1, mute: false } });
+/** Copia profunda de datos serializables (disponible también sin DOM). */
+const clon = <T>(x: T): T => (typeof structuredClone === 'function' ? structuredClone(x) : JSON.parse(JSON.stringify(x)) as T);
 export interface RegPaso { intentos: number; ok: boolean; primero: boolean | null; pistas: number }
 export interface RegAct { pasos: Record<string, RegPaso>; completa: boolean; evidencias: Record<string, unknown>; t?: string }
 export interface Progreso {
@@ -31,6 +33,8 @@ export const AJUSTES_BASE: Ajustes = {
   movReducido: false, contraste: false, textoGrande: false, nodoAyuda: false, camaraPrimeraPersona: false, guiaNavegacion: true, zurdo: false, vibracion: true, volumen: 0.8,
   grafico: grafico('media'), audio: audioBase(), vozAsistente: true, recordatorios: true, teclado: 'auto',
 };
+/** Ajustes nuevos y SIN referencias compartidas con AJUSTES_BASE (audio/gráfico son objetos anidados). */
+export const ajustesBase = (): Ajustes => clon(AJUSTES_BASE);
 
 /** Misión principal de cada capítulo (una por habitación) + comprobación breve solo cuando aporta.
  *  Los ejercicios adicionales son prácticas opcionales (terminales de cada sala y Centro de conocimiento) y NO bloquean. */
@@ -45,24 +49,49 @@ export const CAPITULOS: Record<number, { titulo: string; acts: string[] }> = {
 
 export const nuevoProgreso = (): Progreso => ({
   v: 1, creado: new Date().toISOString(), iniciado: false, registros: new Array(7).fill(false), docs: [], act: {}, flags: {},
-  ajustes: { ...AJUSTES_BASE }, marcadores: [], lectura: 0, pistasVistas: [], nodoUsos: 0, diag: {}, final: {},
+  ajustes: ajustesBase(), marcadores: [], lectura: 0, pistasVistas: [], nodoUsos: 0, diag: {}, final: {},
 });
 
 type Oyente = () => void;
+
+/** Copia profunda y serializable del progreso: evita CUALQUIER referencia compartida (ajustes, audio, gráfico, arrays). */
+export function clonarProgreso(p: Progreso): Progreso { return clon(p); }
+/** Restaura el contenido de la partida real SIN cambiar la identidad del objeto que otras capas pueden estar usando. */
+function restaurarProgreso(destino: Progreso, instantanea: Progreso): void {
+  const d = destino as unknown as Record<string, unknown>;
+  for (const k of Object.keys(d)) delete d[k];
+  Object.assign(destino, clonarProgreso(instantanea));
+}
 
 export class Estado {
   p: Progreso;
   private oyentes: Oyente[] = [];
   guardadoOk: boolean | null = null;
-  /** Modo de pruebas: progreso INDEPENDIENTE. La partida real se conserva intacta (mismo objeto) y no se guarda nada mientras esté activo. */
-  sandbox: { real: Progreso } | null = null;
+  /** Modo de pruebas: progreso INDEPENDIENTE + instantánea exacta de la partida real. No se guarda nada mientras esté activo. */
+  sandbox: { real: Progreso; instantanea: Progreso } | null = null;
   get enPruebas(): boolean { return this.sandbox !== null; }
+  /** Los resultados de pruebas NUNCA pueden exportarse como informe/respaldo educativo. */
+  get exportable(): boolean { return !this.enPruebas; }
   entrarPruebas(): void {
-    if (this.sandbox) return; this.guardar(true); this.cancelarGuardadoPendiente();
-    const real = this.p, np = nuevoProgreso(); np.ajustes = real.ajustes; np.iniciado = true;
-    this.sandbox = { real }; this.p = np; this.notificar();
+    if (this.sandbox) return;
+    this.guardar(true);            // resuelve (escribe) el guardado real pendiente ANTES de cambiar de época
+    this.cancelarGuardadoPendiente();
+    const real = this.p;
+    // El progreso temporal es una copia profunda: ni los ajustes anidados ni los arrays comparten memoria con la partida real.
+    const np = clonarProgreso(nuevoProgreso());
+    np.ajustes = clonarProgreso(real).ajustes;
+    np.iniciado = true;
+    this.sandbox = { real, instantanea: clonarProgreso(real) };
+    this.p = np; this.notificar();
   }
-  salirPruebas(): void { if (!this.sandbox) return; this.cancelarGuardadoPendiente(); this.p = this.sandbox.real; this.sandbox = null; this.guardar(true); this.notificar(); }
+  salirPruebas(): void {
+    if (!this.sandbox) return;
+    this.cancelarGuardadoPendiente();                    // ningún guardado diferido de pruebas puede ejecutarse después
+    const { real, instantanea } = this.sandbox;
+    restaurarProgreso(real, instantanea);               // estado anterior EXACTO, conservando la identidad del objeto
+    this.p = real; this.sandbox = null;
+    this.guardar(true); this.notificar();
+  }
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly store: SaveStore) {

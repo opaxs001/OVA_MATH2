@@ -3,9 +3,9 @@ import type { Dataset } from '../coaster/Dataset';
 import { DATASET_DISENO } from '../coaster/Dataset';
 import { calcular, formatear } from '../pedagogy/MathEngine';
 import { GLOSARIO, TEMAS, type Tema } from '../contenido/Temas';
-import { EXTERNOS, LECTURAS_EXT, VIDEOS, embedVideo, urlVideo, type Externo } from '../contenido/Recursos';
+import { EXTERNOS, LECTURAS_EXT, VERIFICACION_PENDIENTE, VIDEOS, embedVideo, urlVideo, type Externo } from '../contenido/Recursos';
 import { h, esc, mezclar } from './Dom';
-import { svgGrafica } from './Graficas';
+import { aViewBox, svgGrafica } from './Graficas';
 
 /**
  * Centro de conocimiento del CES-07: portada, biblioteca temática, índice, lecciones, bitácora, vídeos, lecturas, simuladores,
@@ -94,7 +94,11 @@ export class Centro {
   }
   private tema_(id: string): Tema { return TEMAS.find((t) => t.id === id) ?? TEMAS[0]!; }
   private marcarVisto(id: string): void { if (!this.vistos.includes(id)) { this.vistos.push(id); guardarVistos(this.vistos); } }
-  private offline(): HTMLElement { return h('p', { class: 'ct-nota' }, '🌐 Requiere internet: se carga solo cuando lo seleccionas. Lo esencial del OVA (historia, actividades, bitácora, lecciones y simuladores internos) funciona sin conexión.'); }
+  private offline(): HTMLElement {
+    return h('div', null,
+      h('p', { class: 'ct-nota' }, '🌐 Requiere internet: se carga solo cuando lo seleccionas. Lo esencial del OVA (historia, actividades, bitácora, lecciones y simuladores internos) funciona sin conexión.'),
+      h('p', { class: 'ct-nota' }, `⏳ Verificación de enlaces PENDIENTE en esta compilación (${VERIFICACION_PENDIENTE.length} recursos): el entorno de compilación no pudo consultar los proveedores. Se conservan los enlaces directos y, si alguno falla, usa «Abrir en una pestaña nueva» o las actividades internas.`));
+  }
   private etiq(t: string, cls = ''): HTMLElement { return h('span', { class: `ct-tag ${cls}` }, t); }
 
   /* ------------------------------------------------------------------ Portada */
@@ -182,7 +186,7 @@ export class Centro {
       }
       case 'coord': {
         let px = 3, py = 2.6; const pintar = () => { plot.innerHTML = chart({ ds: { ...EJ, registros: [{ dia: '0', nivel: 1.5 }, { dia: '1', nivel: 1.5 }, { dia: '2', nivel: 1.5 }, { dia: '3', nivel: 1.5 }, { dia: '4', nivel: 1.5 }, { dia: '5', nivel: 1.5 }] }, unir: false, yMin: 1.5, yMax: 3.8, etiquetas: false, extra: (x, y) => `<line x1="${x(px)}" y1="${y(py)}" x2="${x(px)}" y2="${y(1.5)}" stroke="#E5A84B" stroke-dasharray="4 4"/><line x1="${x(px)}" y1="${y(py)}" x2="${x(0)}" y2="${y(py)}" stroke="#E5A84B" stroke-dasharray="4 4"/><circle cx="${x(px)}" cy="${y(py)}" r="8" fill="#E5A84B" stroke="#07161b" stroke-width="2"/>` }); lect.innerHTML = `Punto <b>(${px}; ${f(py)})</b>: día <b>${px}</b> en el eje x y nivel <b>${f(py)} m</b> en el eje y.`; };
-        plot.addEventListener('click', (e) => { const sv = plot.querySelector('svg'); if (!sv) return; const b = sv.getBoundingClientRect(), vx = ((e.clientX - b.left) / b.width) * 460, vy = ((e.clientY - b.top) / b.height) * 250; px = Math.max(0, Math.min(5, Math.round(((vx - 48) / (460 - 62)) * 5))); py = Math.max(1.5, Math.min(3.8, Math.round((1.5 + (1 - (vy - 14) / (250 - 48)) * 2.3) * 10) / 10)); sx.value = String(px); sy.value = String(py); pintar(); });
+        plot.addEventListener('click', (e) => { const sv = plot.querySelector('svg'); if (!sv) return; const { vx, vy } = aViewBox(sv.getBoundingClientRect(), e.clientX, e.clientY, 460, 250); px = Math.max(0, Math.min(5, Math.round(((vx - 48) / (460 - 62)) * 5))); py = Math.max(1.5, Math.min(3.8, Math.round((1.5 + (1 - (vy - 14) / (250 - 48)) * 2.3) * 10) / 10)); sx.value = String(px); sy.value = String(py); pintar(); });
         const sx = rng('Día (x)', 0, 5, 1, px, (v) => { px = v; pintar(); }), sy = rng('Nivel (y)', 1.5, 3.8, 0.1, py, (v) => { py = v; pintar(); }, 'm'); pintar(); lect.append(h('small', null, ' Toca el plano o usa los reguladores.')); break;
       }
       case 'construir': { let k = 0, unir = true; const pintar = () => { plot.innerHTML = chart({ hasta: k - 1 < 0 ? -1 : k - 1, unir, etiquetas: true }); lect.textContent = k === 0 ? 'Aún no hay puntos: ubica el primero.' : `Puntos ubicados: ${k}/5. ${unir ? 'Unidos en orden cronológico.' : 'Sin unir: son solo registros aislados.'}`; }; rng('Puntos ubicados', 0, 5, 1, 0, (v) => { k = v; pintar(); }); ctl.append(h('label', { class: 'fila-cfg' }, h('input', { type: 'checkbox', checked: true, onchange: (e: Event) => { unir = (e.target as HTMLInputElement).checked; pintar(); } }), h('span', null, 'Unir los puntos'))); pintar(); break; }

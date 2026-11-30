@@ -58,7 +58,7 @@ export class Juego {
   private modo: Modo = 'carga';
   private pos = { x: 0, y: 0, z: 50 }; private yaw = Math.PI; private camYaw = 0; private camPitch = 0.28; private vy = 0; private suelo = true; private tAire = 0; private aterrizando = 0;
   private t = 0; private zonaId: string | null = null; private tZona = 0; private tPos = 0; private tBal = 0; private tPaso = 0;
-  private cine: { shots: Plano3[]; i: number; t: number; t0: number; dur: number; hablando: boolean; tok: number; nombre: string; resolve: () => void; vozPend: { texto: string; quien: string; tono: Exclude<Plano3['voz'], 'mudo' | undefined> } | null; tVoz: number } | null = null;
+  private cine: { shots: Plano3[]; i: number; t: number; t0: number; dur: number; hablando: boolean; tok: number; nombre: string; resolve: () => void; vozPend: { texto: string; quien: string; tono: Exclude<Plano3['voz'], 'mudo' | undefined> } | null; tVoz: number; camInicio: THREE.Vector3 | null } | null = null;
   private luzTween: { t: number; t0: number; dur: number; from: Record<string, number>; to: number } | null = null; private fovCine = -1;
   private cineMove: { x0: number; z0: number; x1: number; z1: number; dur: number; t: number; t0: number } | null = null;
   private energiaTween: { dur: number; t: number } | null = null;
@@ -262,7 +262,7 @@ export class Juego {
     if (this.estado.enPruebas) { this.salirPruebas(); return; }
     if (this.modo === 'recorrido') this.salirRecorrido(true);
     this.estado.p.pos = { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw }; this.estado.guardar(true);
-    this.modo = 'menu'; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.mundo.mostrar(null); this.ui.menuPrincipal(this.listo);
+    this.modo = 'menu'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.mundo.mostrar(null); this.ui.menuPrincipal(this.listo);
   }
   private reanudar(): void { if (this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); } }
   async abrirBitacora(s?: string): Promise<void> {
@@ -284,11 +284,16 @@ export class Juego {
       const vista = ({ intro: 'exterior', nodo: 'atrio', circuito: 'hangar', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' } as Record<string, string>)[nombre] ?? null;
       if (vista) this.mundo.mostrar(vista, nombre === 'circuito' ? ['atrio'] : []); this.mundo.ocultarBalizas(true);
       this.prota.grupo.visible = nombre !== 'hangar' && nombre !== 'circuito';
-      this.cine = { shots, i: -1, t: 0, t0: performance.now(), dur: 1, hablando: false, tok: ++this.cineTok, nombre, resolve, vozPend: null, tVoz: 0 }; this.luzTween = null; this.fovCine = -1; this.siguienteShot();
+      this.cine = { shots, i: -1, t: 0, t0: performance.now(), dur: 1, hablando: false, tok: ++this.cineTok, nombre, resolve, vozPend: null, tVoz: 0, camInicio: null }; this.luzTween = null; this.fovCine = -1; this.siguienteShot();
     });
   }
   private siguienteShot(): void {
-    const c = this.cine!; c.i++; c.t = 0; c.t0 = performance.now(); c.hablando = false;
+    const c = this.cine!;
+    // Cada plano empieza SIN voz ni subtítulo del anterior: así ni se superponen locuciones ni queda texto desincronizado.
+    if (this.voces.ocupadoNarrador) this.voces.cancelar('narrador');
+    this.voces.cancelar('asistente'); this.ui.ocultarSub();
+    c.camInicio = c.i >= 0 ? this.camera.position.clone() : null; // transición suave entre planos
+    c.i++; c.t = 0; c.t0 = performance.now(); c.hablando = false;
     if (c.i >= c.shots.length) { this.terminarEscena(); return; }
     const s = c.shots[c.i]!, ui = this.ui, i0 = c.i; ui.els.cineTitulo!.textContent = ''; c.dur = s.dur;
     if (s.negro) { ui.els.cineTitulo!.textContent = s.texto ?? ''; ui.ocultarSub(); ui.fundido(s.negro[0], 0); setTimeout(() => ui.fundido(s.negro![1], s.dur * 600), 30); }
@@ -332,15 +337,17 @@ export class Juego {
     this.cineMove = null; this.energiaTween = null; this.luzTween = null; this.terminarEscena();
   }
   private terminarEscena(): void {
-    const c = this.cine; if (!c) return; this.cine = null; this.cineMove = null; this.luzTween = null; this.voces.cancelar(); this.ui.els.cineRotulo!.classList.remove('v'); this.restaurarCamaraCine(); this.ui.ocultarSub(); this.ui.els.cine!.hidden = true; this.ui.els.cineTitulo!.textContent = ''; this.ui.fundido(0, 300); this.mundo.ocultarBalizas(false);
+    const c = this.cine; if (!c) return; this.cine = null; this.cineMove = null; this.luzTween = null; this.energiaTween = null; this.voces.cancelar(); this.ui.els.cineRotulo!.classList.remove('v'); this.restaurarCamaraCine(); this.ui.ocultarSub(); this.ui.els.cine!.hidden = true; this.ui.els.cineTitulo!.textContent = ''; this.ui.fundido(0, 300); this.mundo.ocultarBalizas(false);
     if (c.nombre === 'intro') { this.estado.setFlag('intro'); this.abrirPuerta('porton'); }
     if (c.nombre === 'nodo') { this.estado.setFlag('nodoIntro'); this.nodo.grupo.visible = true; }
     if (c.nombre === 'epilogo' || c.nombre === 'revelacion') this.camera.up.set(0, 1, 0);
     this.prota.expresion('neutral'); this.prota.reproducir('idle', 0.2); this.sincronizarMundo();
+    // «Saltar cinemática» devuelve el control INMEDIATAMENTE: ningún plano, voz o panel puede dejar al jugador bloqueado.
+    if (this.modo === 'cine') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); this.ui.mostrarHud(true); this.ui.mostrarTactil(this.tactil); }
     c.resolve();
   }
-  /** Tras una cinemática (terminada u omitida) la cámara vuelve a su estado normal: campo de visión, vertical y sacudida. */
-  private restaurarCamaraCine(): void { this.camera.fov = this.fovBase; this.camera.up.set(0, 1, 0); this.camera.updateProjectionMatrix(); this.fovCine = -1; this.enfoque = null; }
+  /** Tras una cinemática (terminada u omitida) la cámara vuelve a su estado normal SIN un salto: continúa desde el último plano. */
+  private restaurarCamaraCine(): void { this.camera.fov = this.fovBase; this.camera.up.set(0, 1, 0); this.camera.updateProjectionMatrix(); this.fovCine = -1; this.enfoque = null; this.camPos.copy(this.camera.position); this.camLook.set(this.pos.x, this.pos.y + 1.5, this.pos.z); }
   private abrirPuerta(id: string): void { this.puertaAbierta.add(id); this.col.abiertas.add(id); this.mundo.setPuerta(id, true, true); this.audio.puerta(); }
 
   private actualizarCine(dt: number): void {
@@ -349,7 +356,10 @@ export class Juego {
     // Reloj de pared (performance.now): la cinemática avanza a velocidad real aunque el FPS baje
     c.t = (performance.now() - c.t0) / 1000;
     const u = Math.min(1, c.t / c.dur), k = ss(u);
-    this.camera.position.lerpVectors(v3(s.from), v3(s.to), k);
+    // Entrada suave al plano: se parte de donde estaba la cámara y se alcanza `from` en ~0,5 s (sin saltos de corte a corte).
+    const hasta = v3(s.from);
+    const desde = c.camInicio ? c.camInicio.clone().lerp(hasta, ss(Math.min(1, c.t / 0.5))) : hasta;
+    this.camera.position.lerpVectors(desde, v3(s.to), k);
     if (s.sacudida) { const a = s.sacudida * Math.sin(Math.min(1, c.t / 0.4) * Math.PI / 2) * (1 - 0.6 * u); this.camera.position.x += Math.sin(c.t * 37) * a; this.camera.position.y += Math.sin(c.t * 29 + 1) * a * 0.7; }
     const fv = s.fov ? s.fov[0] + (s.fov[1] - s.fov[0]) * k : this.fovBase; if (Math.abs(fv - this.fovCine) > 0.05) { this.camera.fov = fv; this.camera.updateProjectionMatrix(); this.fovCine = fv; }
     if (c.vozPend && c.t >= c.tVoz) { const v = c.vozPend; c.vozPend = null; const tok = c.tok, i = c.i; void this.voces.decirNarrador(v.texto, { quien: v.quien, tono: v.tono }).then(() => { if (this.cine && this.cine.tok === tok && this.cine.i === i) this.cine.hablando = false; }); }
@@ -889,6 +899,8 @@ export class Juego {
     this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true);
     this.desbloqueoTotal = false; this.dbg = false; this.estado.salirPruebas(); this.ui.pruebasInd(false); this.ui.cerrarPaneles();
     this.modo = 'menu'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.camera.fov = this.fovBase; this.camera.updateProjectionMatrix(); this.enfoque = null;
+    // Los ajustes (perfil gráfico, volumen, teclados, cámara) se probaron en el sandbox: se reaplican los reales SIN reiniciar.
+    this.fp = false; this.camAlta = false; this.aplicarAjustes();
     this.resetMundoEstado(); this.mundo.mostrar(null); this.av.reiniciar(); this.ui.menuPrincipal(this.listo, 'Saliste del modo de pruebas: tu partida educativa se restauró exactamente como estaba.');
   }
   private dbgActualizar(dt: number): void {

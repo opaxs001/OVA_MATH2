@@ -299,3 +299,27 @@ body.mov-reducido .mf-malla{transform:none}
 /* ---------- Cinemáticas: rótulo de lugar/objeto ---------- */
 #cine-rotulo{position:absolute;left:max(6vw,calc(14px + var(--sai-l,0px)));bottom:calc(9vh + 18px);max-width:70vw;padding:6px 14px;border-left:3px solid var(--ambar);background:linear-gradient(90deg,rgba(7,22,27,.78),rgba(7,22,27,0));color:#F0F0E8;font:600 clamp(11px,1.5vw,15px)/1.3 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;opacity:0;transform:translateX(-12px);transition:opacity .6s,transform .6s;pointer-events:none}
 #cine-rotulo.v{opacity:1;transform:none}
+
+/* ===== V4.1 · móvil horizontal y vertical: controles amplios, sin recortes ni superposiciones ===== */
+@media (pointer:coarse){
+  .btn,.cerrar,.chip,.opcion,.stepper .btn,.pie .btn{min-height:44px}
+  .stepper{gap:10px}.stepper .campo.corto{min-width:6.5em}
+  .reg-b{min-width:46px;min-height:46px}
+  .vk-k{min-height:40px}
+}
+@media (orientation:portrait){
+  .titulo h1{white-space:normal}
+  .panel.act{width:min(96vw,560px);max-height:96%}
+  .pie .btn{flex:1 1 44%}
+  .dos{grid-template-columns:1fr}
+  #sub-as{max-width:70vw;bottom:calc(120px + var(--sai-b))}
+  .datos-ref,.tabla,.documento,.fb,.intro,.nota,.opcion{overflow-wrap:anywhere}
+}
+@media (max-height:480px){
+  .pie{gap:6px;padding:6px 10px}
+  .cuerpo{overscroll-behavior:contain}
+  .fb,.intro,.nota,.opcion{overflow-wrap:anywhere}
+}
+/* El subtítulo del narrador no debe tapar la indicación de interacción ni quedar tapado por ella. */
+body.tactil #sub{bottom:calc(76px + var(--sai-b));max-width:min(92vw,720px);font-size:.86em}
+body.tactil #prompt{max-width:min(52vw,420px)}

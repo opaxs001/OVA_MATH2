@@ -2,17 +2,41 @@
 // Abre el HTML con file://, bloquea toda solicitud que no sea file:/data:/blob: y registra
 // solicitudes, errores de consola y excepciones. Es una prueba de ESCRITORIO (Chromium):
 // NO sustituye la prueba en un Android real.
-// Requiere Playwright (npm i -D playwright, o NODE_PATH con una instalación global).
+// Si no hay Playwright/Chromium disponible, NO se finge una prueba de navegador: se ejecuta la
+// inspección estática de ausencia de dependencias y se informa claramente de la limitación.
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { inspect } from './check-standalone.mjs';
 
 const file = process.argv[2];
 if (!file) { console.error('Uso: node scripts/offline-run.mjs <archivo.html> [ms]'); process.exit(2); }
 const waitMs = Number(process.argv[3] ?? 4000);
-const { chromium } = createRequire(import.meta.url)('playwright');
 
-const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const estatica = (motivo) => {
+  const html = readFileSync(file, 'utf8');
+  const { errors, review, complementarios } = inspect(html);
+  console.log(`Verificación de navegador NO DISPONIBLE: ${motivo}`);
+  console.log('Se realizó solo la inspección estática del HTML autónomo:');
+  console.log(`  dependencias externas de ejecución: ${errors.length}`);
+  errors.forEach((e) => console.log('   - ' + e));
+  console.log(`  patrones a revisar: ${review.length} · enlaces complementarios (bajo demanda): ${complementarios.length}`);
+  console.log(errors.length ? 'Estado: FALLIDO' : 'Estado: SIN DEPENDENCIAS EXTERNAS ESTÁTICAS (no prueba de navegador)');
+  process.exit(errors.length ? 1 : 0);
+};
+
+let chromium;
+try { ({ chromium } = createRequire(import.meta.url)('playwright')); }
+catch { estatica('Playwright no está instalado (npm ci)'); }
+
+let browser;
+try {
+  browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+} catch (e) {
+  estatica(`Chromium no se pudo iniciar (${String(e).slice(0, 140).replace(/\n/g, ' ')}). Instálalo con «npx playwright install chromium».`);
+}
+
 const ctx = await browser.newContext({ offline: true, viewport: { width: 844, height: 390 } });
 const page = await ctx.newPage();
 const external = [], logs = [], errors = [];

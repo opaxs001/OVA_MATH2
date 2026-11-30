@@ -51,9 +51,9 @@ export const ESCENAS: Record<string, Plano3[]> = {
     { dur: 4.5, from: [0.9, 1.75, 5.6], to: [0.5, 1.68, 6.4], look: [0, 1.6, 7.5], texto: 'Algo despierta cuando usted cruza el umbral.', quien: N, voz: 'narrador', accion: 'nodo_activa', plano: 'medio', pausa: 0.4, sfx: 'latido', musica: 'misterio', luz: 0.42, fov: [50, 44] },
     { dur: 4, from: [0, 2.6, 9.5], to: [1.5, 2.2, 5.8], look: [3, 1.4, 1.4], texto: 'Identificación detectada. Perfil: INVESTIGADOR.', quien: D, voz: 'nodo', accion: 'nodo_escaneo', plano: 'primer', sfx: 'notificar', rotulo: 'NODO-7 · asistente de archivo', fov: [44, 36] },
     { dur: 5.5, from: [-2, 2.4, 3], to: [1.2, 3.2, 2], look: [0, 5.5, -5], look2: [0, 7.2, -5], texto: 'Historial incompleto. Siete registros ausentes. No puedo recuperarlos sin usted.', quien: D, voz: 'nodo', plano: 'picado', rotulo: 'Tablero de registros · 0 / 7' },
-    { dur: 5, from: [0, 1.8, -0.5], to: [-2.5, 3.6, 1], look: [6, 7, 2], look2: [-8, 7, 4], texto: 'El circuito sigue suspendido. Inicie el diagnóstico en la consola central.', quien: D, voz: 'nodo', plano: 'general', luz: 0.55 },
+    { dur: 5, from: [0, 1.8, -0.5], to: [-2.5, 3.6, 1], look: [6, 7, 2], look2: [-8, 7, 4], texto: 'El circuito sigue suspendido, como si esperara una última comprobación.', quien: D, voz: 'nodo', plano: 'general', luz: 0.55 },
     // revelación progresiva del primer objetivo: la cámara se detiene en la consola con un halo
-    { dur: 4, from: [-1.6, 1.8, 3.6], to: [-0.6, 1.5, 2.1], look: [0, 1.15, -0.1], texto: 'Consola central. Aquí empieza la investigación.', quien: D, voz: 'nodo', plano: 'detalle', fov: [48, 36], rotulo: 'Consola central · primer objetivo', sfx: 'ok', musica: 'esperanza' },
+    { dur: 4, from: [-1.6, 1.8, 3.6], to: [-0.6, 1.5, 2.1], look: [0, 1.15, -0.1], texto: 'Consola central. El sistema aún reconoce su credencial.', quien: D, voz: 'nodo', plano: 'detalle', fov: [48, 36], rotulo: 'Consola central · primer objetivo', sfx: 'ok', musica: 'esperanza' },
   ],
 
   /* Antes de usar el carrito por primera vez: circuito, plataforma y relación con los registros */
@@ -74,7 +74,7 @@ export const ESCENAS: Record<string, Plano3[]> = {
   /* Activación del circuito (tras el mantenimiento) */
   hangar: [
     { dur: 6, from: [20, 3.5, 7.5], to: [30, 6, 3], look: [30, 3, -2], look2: [38, 3.5, 0], texto: 'La alimentación regresa. En el hangar, las luces se encienden una a una y la maquinaria despierta tras años de silencio.', quien: N, voz: 'narrador', accion: 'luces_hangar', plano: 'general', musica: 'activacion', luz: 0.95, sfx: 'maq', rotulo: 'Hangar · alimentación restablecida' },
-    { dur: 5, from: [34, 6, 6], to: [38, 4.5, 4], look: [40.5, 3.6, 0], texto: 'Circuito experimental disponible. Acceda a la plataforma de salida.', quien: D, voz: 'nodo', accion: 'hangar_prep', plano: 'medio', pausa: 0.3, sfx: 'notificar', rotulo: 'Circuito experimental · disponible' },
+    { dur: 5, from: [34, 6, 6], to: [38, 4.5, 4], look: [40.5, 3.6, 0], texto: 'Circuito experimental disponible. Los sensores vuelven a encenderse.', quien: D, voz: 'nodo', accion: 'hangar_prep', plano: 'medio', pausa: 0.3, sfx: 'notificar', rotulo: 'Circuito experimental · disponible' },
   ],
 
   /* Revelación de la identidad (cinemática especialmente cuidada) */
