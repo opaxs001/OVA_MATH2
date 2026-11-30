@@ -17,6 +17,18 @@ export interface GOpts {
   clicable?: boolean; ejes?: boolean; titulo?: string; compacta?: boolean; sinEscala?: boolean; etiquetasValor?: boolean; aviso?: boolean;
 }
 
+/**
+ * Pasa un punto de pantalla a coordenadas del viewBox de un SVG con preserveAspectRatio="xMidYMid meet".
+ * En móvil el SVG puede tener `max-height`: aparecen bandas laterales y dividir por el ancho del elemento
+ * desplaza el punto arrastrado (pérdida de precisión). Aquí se descuenta el letterboxing.
+ */
+export function aViewBox(rect: { left: number; top: number; width: number; height: number }, clientX: number, clientY: number, w: number, h: number): { vx: number; vy: number } {
+  const escala = Math.min(rect.width / w, rect.height / h) || 1;
+  const ox = rect.left + (rect.width - w * escala) / 2;
+  const oy = rect.top + (rect.height - h * escala) / 2;
+  return { vx: (clientX - ox) / escala, vy: (clientY - oy) / escala };
+}
+
 export function geometria(o: GOpts) {
   const w = o.w ?? 560, h = o.h ?? 320;
   const M = o.compacta ? { l: 34, r: 8, t: 8, b: 22 } : { l: 62, r: 18, t: 22, b: o.ejes === false ? 34 : 58 };

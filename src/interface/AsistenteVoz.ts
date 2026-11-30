@@ -61,11 +61,12 @@ export function direccionRelativa(pos: { x: number; z: number }, camYaw: number,
 export class AsistenteVoz {
   private t = 0; private tUlt = -99; private tProg = 0; private recordados = 0; private ultClave = ''; private mejor = 1e9; private tObjetivo = -1;
   private dichos = new Map<string, number>(); private zonasVistas = new Set<string>(); private ultima = '';
-  private intro = new Set<string>();
+  private intro = new Set<string>(); private pendiente: ReturnType<typeof setTimeout> | null = null; private generacion = 0;
+  private ultimaEscrita = ''; private tEscrita = -99;
 
   constructor(private estado: Estado, private plano: Plano, private voces: Voces, private mostrar: (t: string) => void) {}
   private get aj() { return this.estado.p.ajustes; }
-  reiniciar(): void { this.dichos.clear(); this.zonasVistas.clear(); this.intro.clear(); this.ultClave = ''; this.recordados = 0; this.mejor = 1e9; this.tUlt = -99; this.tProg = this.t; this.tObjetivo = -1; }
+  reiniciar(): void { if (this.pendiente) { clearTimeout(this.pendiente); this.pendiente = null; } this.generacion++; this.dichos.clear(); this.zonasVistas.clear(); this.intro.clear(); this.ultClave = ''; this.recordados = 0; this.mejor = 1e9; this.tUlt = -99; this.tEscrita = -99; this.ultimaEscrita = ''; this.tProg = this.t; this.tObjetivo = -1; }
 
   private nombreZona(id: string): string { return this.plano.zonas.find((z) => z.id === id)?.nombre ?? id; }
 
@@ -76,26 +77,38 @@ export class AsistenteVoz {
     const p = c.pos, g = c.guia, dist = it ? Math.hypot(it.x - p.x, it.z - p.z) : 99, dy = it ? it.y - p.y : 0;
     if (it && dist < it.r && Math.abs(dy) < 2.4) return `Estás junto a ${nombre}. Pulsa Interactuar. ${COMO_USAR[o.clave] ?? ''}`.trim();
     const guiaOn = this.aj.guiaNavegacion;
-    if (c.zonaId === o.zona && it) {
-      const sig = g.puntoAdelante(), dir = direccionRelativa(p, p.camYaw, sig && guiaOn && dist > 4 ? sig : it);
-      const nivel = Math.abs(dy) > 1.8 ? (dy > 0 ? ' Debes subir de nivel.' : ' Debes bajar de nivel.') : '';
-      return `${nombre} está ${dir}, a unos ${mdl(dist)} metros.${nivel} ${g.indicacion === 'ascensor' ? 'Usa el ascensor panorámico.' : ''}`.trim();
-    }
     const destino = this.nombreZona(o.zona);
     if (!guiaOn) return `Dirígete a ${destino}. La línea guía está desactivada: puedes activarla en Configuración o consultar el mapa con la tecla M.`;
     if (g.bloqueada) return `Ahora mismo no encuentro una ruta abierta hacia ${destino}. Consulta el mapa con la tecla M o la bitácora.`;
+    // La dirección se calcula sobre el SIGUIENTE punto de la ruta transitable, nunca con la línea recta hacia el objeto
+    // (que atravesaría paredes o puertas bloqueadas). Si aún no hay ruta calculada, se da una indicación sin dirección.
+    const sig = g.puntoAdelante();
     const ind = g.indicacion === 'ascensor' ? ' Toma el ascensor panorámico del atrio.' : g.indicacion === 'escalera-sube' ? ' Sube por la escalera.' : g.indicacion === 'escalera-baja' ? ' Baja por la escalera.' : '';
-    const sig = g.puntoAdelante(), dir = sig ? ` La ruta continúa ${direccionRelativa(p, p.camYaw, sig)}.` : '';
+    if (c.zonaId === o.zona && it && sig && !g.llegado) {
+      const dir = direccionRelativa(p, p.camYaw, sig);
+      const nivel = Math.abs(dy) > 1.8 ? (dy > 0 ? ' Debes subir de nivel.' : ' Debes bajar de nivel.') : '';
+      return `${nombre} está a unos ${mdl(dist)} metros. La ruta continúa ${dir}.${nivel}${ind}`.trim();
+    }
+    const dir = sig ? ` La ruta continúa ${direccionRelativa(p, p.camYaw, sig)}.` : '';
     return `Sigue la ruta iluminada hasta ${destino}, donde está ${nombre}.${ind}${dir}`;
   }
 
-  private puede(texto: string, forzar: boolean): boolean {
-    if (forzar) return true; if (!this.aj.vozAsistente) return false;
-    if (this.t - this.tUlt < 12) return false; const prev = this.dichos.get(texto); return !(prev !== undefined && this.t - prev < 90);
+  /** ¿Este mensaje acaba de decirse? Controla la voz y, por separado, la alternativa escrita (nada de avisos repetitivos). */
+  private reciente(texto: string, forzar: boolean): boolean {
+    if (!this.aj.vozAsistente) {
+      if (forzar) return texto === this.ultimaEscrita && this.t - this.tEscrita < 8;
+      return this.t - this.tEscrita < 12 || (texto === this.ultimaEscrita && this.t - this.tEscrita < 90);
+    }
+    if (texto === this.ultima && this.t - this.tUlt < 8) return true; // ni un aviso forzado se repite dos veces seguido
+    if (forzar) return false;
+    if (this.t - this.tUlt < 12) return true;
+    const prev = this.dichos.get(texto); return prev !== undefined && this.t - prev < 90;
   }
   private decir(texto: string, forzar = false): boolean {
-    if (!texto || !this.puede(texto, forzar)) return false;
-    this.tUlt = this.t; this.dichos.set(texto, this.t); this.ultima = texto; void this.voces.decirAsistente(texto, { forzar }); return true;
+    if (!texto || this.reciente(texto, forzar)) return false;
+    if (!this.aj.vozAsistente) { this.tEscrita = this.t; this.ultimaEscrita = texto; this.mostrar(texto); return false; } // alternativa escrita, sin locución
+    this.tUlt = this.t; this.dichos.set(texto, this.t); this.ultima = texto;
+    void this.voces.decirAsistente(texto, { forzar }); return true;
   }
   /** Botón «¿Qué debo hacer?»: repite (recalculada) la indicación actual; siempre muestra el texto, aunque la voz esté desactivada. */
   repetir(c: CtxVoz): void {
@@ -107,13 +120,17 @@ export class AsistenteVoz {
   /** Cuándo se completó una actividad: cómo continuar o qué se desbloqueó. */
   alCompletarActividad(capNuevo: number | null, c: () => CtxVoz): void {
     this.tProg = this.t; this.recordados = 0; this.mejor = 1e9;
-    setTimeout(() => {
+    if (this.pendiente) clearTimeout(this.pendiente);
+    const gen = this.generacion; // un salto de capítulo o un reinicio descarta el mensaje atrasado
+    this.pendiente = setTimeout(() => {
+      this.pendiente = null;
+      if (gen !== this.generacion || this.voces.ocupadoNarrador) return;
       if (capNuevo && DESBLOQUEO[capNuevo]) { this.decir(DESBLOQUEO[capNuevo]!, true); return; }
       const o = objetivoActual(this.estado), cx = c(), sigue = o.zona === cx.zonaId;
       this.decir(sigue ? `Bien hecho. Ahora, ${o.texto.charAt(0).toLowerCase()}${o.texto.slice(1)}` : `Actividad completada. Siguiente: ${o.texto.charAt(0).toLowerCase()}${o.texto.slice(1)}`, true);
     }, 900);
   }
-  alDesbloquear(texto: string): void { this.decir(texto, true); }
+  alDesbloquear(texto: string): void { if (this.pendiente) { clearTimeout(this.pendiente); this.pendiente = null; } this.generacion++; this.decir(texto, true); }
   alEntrarZona(id: string): void {
     if (this.zonasVistas.has(id)) return; this.zonasVistas.add(id);
     const tip = ZONA_TIP[id]; if (tip && this.t > 4) this.decir(tip);

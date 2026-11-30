@@ -7,7 +7,7 @@ import { Bus } from '../core/Bus';
 import { abrirAsistente, campoNumero, multiple, opciones, ordenar, selector, textoLibre, type CtxAsistente, type Paso } from './Asistente';
 export type { Paso, CtxAsistente };
 import { h, esc } from './Dom';
-import { geometria, svgGrafica, tablaHtml } from './Graficas';
+import { aViewBox, geometria, svgGrafica, tablaHtml } from './Graficas';
 import { DOCUMENTOS, type Doc } from '../narrative/Historia';
 
 /**
@@ -168,7 +168,7 @@ export function labMesa(ctx: Ctx): Paso[] {
     // Arrastre directo: se toca/arrastra el punto del día más cercano en X y la altura sigue al dedo con ajuste a la cuadrícula de 0,1 m
     // (el ajuste es solo de rejilla: nunca se acerca a la respuesta correcta). Mover no cuenta como intento; solo «Comprobar».
     plot.style.touchAction = 'none'; plot.style.cursor = 'ns-resize'; let arrastra = false;
-    const coord = (e: PointerEvent) => { const sv = plot.querySelector('svg'); if (!sv) return null; const r = sv.getBoundingClientRect(); return { vx: ((e.clientX - r.left) / r.width) * g0.w, vy: ((e.clientY - r.top) / r.height) * g0.h }; };
+    const coord = (e: PointerEvent) => { const sv = plot.querySelector('svg'); if (!sv) return null; const r = sv.getBoundingClientRect(); return aViewBox(r, e.clientX, e.clientY, g0.w, g0.h); };
     plot.addEventListener('pointerdown', (e) => { const c = coord(e); if (!c) return; arrastra = true; try { plot.setPointerCapture(e.pointerId); } catch { /* sin captura */ } diaRef.v = Math.max(0, Math.min(dias.length - 1, Math.round(((c.vx - g0.M.l) / g0.iw) * (dias.length - 1)))); fijar(g0.inv(c.vy)); });
     plot.addEventListener('pointermove', (e) => { if (!arrastra) return; const c = coord(e); if (c) fijar(g0.inv(c.vy)); });
     const soltar = () => { if (!arrastra) return; arrastra = false; const sig = mia.findIndex((v, i) => v === null && i > diaRef.v); if (sig >= 0) diaRef.v = sig; pintar(); };

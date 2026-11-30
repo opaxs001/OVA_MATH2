@@ -1,4 +1,4 @@
-import { CAPITULOS, nuevoProgreso, type Estado } from '../core/Estado';
+import { CAPITULOS, clonarProgreso, nuevoProgreso, type Estado } from '../core/Estado';
 import { DATASET_DISENO } from '../coaster/Dataset';
 import { DOCUMENTOS } from '../narrative/Historia';
 
@@ -24,7 +24,8 @@ const DOCS_HITO: Record<string, string[]> = { inicio: ['vest_credencial', 'gal_d
 export function prepararPrueba(e: Estado, id: string): DefPrueba {
   if (!e.enPruebas) throw new Error('El modo de pruebas no está activo.');
   const def = PRUEBAS.find((p) => p.id === id) ?? PRUEBAS[1]!;
-  const aj = e.p.ajustes; e.p = nuevoProgreso(); e.p.ajustes = aj; e.p.iniciado = true;
+  // Los ajustes del sandbox se conservan, pero como COPIA PROFUNDA: nada apunta a la partida real ni a AJUSTES_BASE.
+  const aj = clonarProgreso(e.p).ajustes; e.p = nuevoProgreso(); e.p.ajustes = aj; e.p.iniciado = true;
   if (def.id === 'prologo') return def;
   e.setFlag('intro'); for (const d of DOCS_HITO.inicio!) if (DOCUMENTOS[d]) e.documento(d);
   if (def.id === 'atrio') return def;

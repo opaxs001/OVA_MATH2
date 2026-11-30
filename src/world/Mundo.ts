@@ -330,14 +330,18 @@ export class Mundo {
   /** Libera de verdad los recursos de una zona: geometrías, materiales no compartidos y sus texturas (los compartidos se conservan). */
   descargarZona(id: string): void {
     const g = this.zonas.get(id); if (!g || this.residentes.has(id)) return;
-    const compartidos = new Set<THREE.Material>([...this.mats.values(), this.neon, this.ambarMat]);
+    const compartidos = new Set<THREE.Material>([...this.mats.values(), this.neon, this.ambarMat, ...this.balizaMats.values()]);
+    if (this.siluetaMat) compartidos.add(this.siluetaMat);
     const vistos = new Set<unknown>();
     this.niveles = this.niveles.filter((n) => n.parent !== g);
     for (const [pid, p] of [...this.puertas]) if (p.mesh.parent === g) this.puertas.delete(pid);
     g.traverse((o) => {
-      const m = o as THREE.Mesh; if (!m.isMesh) return;
-      if (!vistos.has(m.geometry)) { vistos.add(m.geometry); m.geometry.dispose(); }
-      for (const mt of Array.isArray(m.material) ? m.material : [m.material]) {
+      // Los Sprites comparten una geometría interna de Three.js: solo sus materiales (también compartidos) se conservan.
+      if ((o as THREE.Sprite).isSprite) return;
+      const obj = o as THREE.Mesh & { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
+      if (obj.geometry && !vistos.has(obj.geometry)) { vistos.add(obj.geometry); obj.geometry.dispose(); }
+      if (!obj.material) return;
+      for (const mt of Array.isArray(obj.material) ? obj.material : [obj.material]) {
         if (compartidos.has(mt) || vistos.has(mt)) continue; vistos.add(mt);
         const mm = mt as THREE.MeshBasicMaterial; mm.map?.dispose(); mt.dispose();
       }

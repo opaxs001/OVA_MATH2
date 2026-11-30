@@ -1,7 +1,7 @@
 # Sinú Quest · El misterio de los siete registros
 
 OVA 3D de aventura y misterio científico para grado décimo: interpretación, representación y análisis de datos mediante gráficas.
-Three.js + TypeScript + Vite · **un único HTML autónomo** (`dist/index.html`, ≈ 900 KiB; copia lista para repartir en `Entrega/SinuQuest.html`) que funciona sin internet, sin servidor y sin carpetas adicionales.
+Three.js + TypeScript + Vite · **un único HTML autónomo** (`dist/index.html`, ≈ 1,1 MiB; copia lista para repartir en `Entrega/SinuQuest.html`) que funciona sin internet, sin servidor y sin carpetas adicionales.
 
 > Requisitos oficiales: [`Documentacion/`](Documentacion/) (no se modifica). Reglas de trabajo: `PaqueteIA/REGLAS_NO_NEGOCIABLES.md`.
 
@@ -20,13 +20,17 @@ Controles táctiles automáticos: joystick con zona muerta y curva de respuesta 
 npm ci                 # versiones fijadas por package-lock.json
 npm run dev            # desarrollo (NO es la prueba del HTML local)
 npm run typecheck
-npm test               # 51 pruebas automáticas (matemáticas, riel, frenado del carrito, navegación/línea guía, retos, guardado, interfaz y modo 2D con jsdom, verificador)
+npm test               # 86 pruebas automáticas (matemáticas, riel, frenado del carrito, navegación/progresión caminando, retos, guardado, aislamiento del modo de pruebas, voces/cinemáticas, interfaz, móvil y modo 2D con jsdom, verificador)
 npm run test:track | test:world | test:pedagogy | test:integration
 npm run build          # genera dist/index.html (vite-plugin-singlefile)
-npm run verify:html    # inspección estática: 0 referencias externas
+npm run verify:html    # inspección estática: 0 referencias externas de ejecución
+npm run verify:offline # Chromium con file:// sin red; si no hay navegador, inspección estática y aviso explícito
+npm run verify:recursos# comprueba enlaces externos con internet (marca PENDIENTE si no hay acceso)
 npm run check          # typecheck + tests + build + verify:html + entrega (copia a Entrega/SinuQuest.html)
 npm run verify:browser # Chromium con Playwright (requiere `npx playwright install chromium` y sus librerías del sistema): abre file://, comprueba menú, bitácora, caminar, línea guía, modo 2D, actividades y vista vertical
 ```
+
+V4.1: proyecto `sinu-quest` sin React ni Tailwind; modo de pruebas con copia profunda y exportación bloqueada; narrador y asistente sin locuciones superpuestas ni subtítulos desincronizados; progresión y línea guía verificadas caminando; arrastre de puntos y teclados propios en móvil; liberación de geometrías/materiales al descargar zonas. Los enlaces del Centro de conocimiento son complementarios: en el entorno de compilación no se pudo verificar su disponibilidad HTTP y están marcados como **PENDIENTES** (no se inventaron recursos). La falta de internet no impide completar la experiencia.
 
 ## Arquitectura (`src/`)
 | Carpeta | Contenido |

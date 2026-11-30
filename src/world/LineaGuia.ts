@@ -129,5 +129,13 @@ export class LineaGuia {
     this.dibujarEtiqueta(d.nombre ?? 'Objetivo', cerca ? '✋ Pulsa «Interactuar»' : `≈ ${metros} m`, cerca);
   }
 
-  liberar(): void { for (const o of [this.malla, this.carril]) { o.removeFromParent(); o.geometry.dispose(); (o.material as THREE.Material).dispose(); o.dispose(); } this.marca.removeFromParent(); this.anillo.geometry.dispose(); this.haz.geometry.dispose(); this.tex?.dispose(); }
+  /** Libera TODOS los recursos propios: geometrías, materiales (incluidos los del marcador) y la textura de la etiqueta. */
+  liberar(): void {
+    for (const o of [this.malla, this.carril]) { o.removeFromParent(); o.geometry.dispose(); (o.material as THREE.Material).dispose(); o.dispose(); }
+    this.marca.removeFromParent();
+    this.anillo.geometry.dispose(); (this.anillo.material as THREE.Material).dispose();
+    this.haz.geometry.dispose(); (this.haz.material as THREE.Material).dispose();
+    this.etq.material.map = null; this.etq.material.dispose();
+    this.tex?.dispose(); this.tex = null; this.cv = null;
+  }
 }
